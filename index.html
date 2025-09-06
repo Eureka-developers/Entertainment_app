@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>BrightBoard Social</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f0f2f5;
+      margin: 0;
+      padding: 0;
+    }
+    header {
+      background: #1877f2;
+      color: white;
+      padding: 12px;
+      text-align: center;
+      font-size: 20px;
+      font-weight: bold;
+    }
+    .container {
+      width: 100%;
+      max-width: 600px;
+      margin: 20px auto;
+      background: white;
+      padding: 20px;
+      border-radius: 10px;
+      box-shadow: 0px 2px 6px rgba(0,0,0,0.2);
+    }
+    .btn {
+      display: inline-block;
+      padding: 8px 12px;
+      background: #1877f2;
+      color: white;
+      border: none;
+      border-radius: 5px;
+      cursor: pointer;
+      margin: 5px 0;
+    }
+    .btn-google {
+      background: #db4437;
+    }
+    .post {
+      border-bottom: 1px solid #ddd;
+      padding: 10px 0;
+    }
+    .post img {
+      max-width: 100%;
+      border-radius: 10px;
+      margin-top: 10px;
+    }
+    .actions {
+      margin-top: 8px;
+    }
+    .actions button {
+      margin-right: 10px;
+    }
+    .comments {
+      margin-top: 10px;
+      padding-left: 10px;
+      border-left: 2px solid #ddd;
+    }
+    .comment {
+      margin-bottom: 5px;
+      font-size: 14px;
+    }
+    .comment strong {
+      color: #1877f2;
+    }
+    .comment-input {
+      display: flex;
+      margin-top: 5px;
+    }
+    .comment-input input {
+      flex: 1;
+      padding: 5px;
+      font-size: 14px;
+    }
+    .comment-input button {
+      padding: 5px 10px;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <header>BrightBoard Social</header>
+
+  <div class="container" id="authSection">
+    <h2>Login / Sign Up</h2>
+    <input type="email" id="email" placeholder="Email"><br>
+    <input type="password" id="password" placeholder="Password"><br>
+    <button class="btn" onclick="emailSignUp()">Sign Up</button>
+    <button class="btn" onclick="emailLogin()">Login</button>
+    <br>
+    <button class="btn btn-google" onclick="googleLogin()">Login with Google</button>
+  </div>
+
+  <div class="container" id="mainSection" style="display:none;">
+    <h2>Welcome, <span id="userName"></span></h2>
+    <button class="btn" onclick="logout()">Logout</button>
+
+    <h3>Create Post</h3>
+    <textarea id="postText" placeholder="What's on your mind?" rows="3"></textarea><br>
+    <input type="file" id="mediaFile"><br>
+    <button class="btn" onclick="uploadPost()">Post</button>
+
+    <h3>News Feed</h3>
+    <div id="feed"></div>
+  </div>
+
+  <!-- Firebase SDKs -->
+  <script src="https://www.gstatic.com/firebasejs/12.2.1/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/12.2.1/firebase-auth.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/12.2.1/firebase-firestore.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/12.2.1/firebase-storage.js"></script>
+
+  <script>
+    // 🔹 Replace with YOUR Firebase project config
+    const firebaseConfig = {
+    apiKey: "AIzaSyBwo0AbtioERC24_8bC7hJRboHrmdJ-oVA",
+    authDomain: "entertainment-app-4aa0c.firebaseapp.com",
+    projectId: "entertainment-app-4aa0c",
+    storageBucket: "entertainment-app-4aa0c.firebasestorage.app",
+    messagingSenderId: "604739932367",
+    appId: "1:604739932367:web:4dcf8780489ec3a85527ba"
+    };
+
+    const app = firebase.initializeApp(firebaseConfig);
+    const auth = firebase.auth();
+    const db = firebase.firestore();
+    const storage = firebase.storage();
+
+    // 🔹 Auth Handlers
+    function googleLogin() {
+      const provider = new firebase.auth.GoogleAuthProvider();
+      auth.signInWithPopup(provider);
+    }
+    function emailSignUp() {
+      const email = document.getElementById("email").value;
+      const password = document.getElementById("password").value;
+      auth.createUserWithEmailAndPassword(email, password)
+        .catch(err => alert(err.message));
+    }
+    function emailLogin() {
+      const email = document.getElementById("email").value;
+      const password = document.getElementById("password").value;
+      auth.signInWithEmailAndPassword(email, password)
+        .catch(err => alert(err.message));
+    }
+    function logout() {
+      auth.signOut();
+    }
+
+    // 🔹 Post Upload
+    async function uploadPost() {
+      const user = auth.currentUser;
+      if (!user) return alert("Please log in first");
+
+      const file = document.getElementById("mediaFile").files[0];
+      const text = document.getElementById("postText").value;
+      let mediaUrl = "";
+
+      if (file) {
+        const ref = storage.ref("posts/" + Date.now() + "-" + file.name);
+        await ref.put(file);
+        mediaUrl = await ref.getDownloadURL();
+      }
+
+      await db.collection("posts").add({
+        userId: user.uid,
+        userName: user.displayName || user.email,
+        text,
+        mediaUrl,
+        likes: [],
+        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+
+      document.getElementById("postText").value = "";
+      document.getElementById("mediaFile").value = "";
+    }
+
+    // 🔹 Like/Unlike Post
+    async function toggleLike(postId, likes) {
+      const user = auth.currentUser;
+      if (!user) return;
+
+      const postRef = db.collection("posts").doc(postId);
+      if (likes.includes(user.uid)) {
+        await postRef.update({
+          likes: firebase.firestore.FieldValue.arrayRemove(user.uid)
+        });
+      } else {
+        await postRef.update({
+          likes: firebase.firestore.FieldValue.arrayUnion(user.uid)
+        });
+      }
+    }
+
+    // 🔹 Add Comment
+    async function addComment(postId) {
+      const user = auth.currentUser;
+      if (!user) return;
+
+      const input = document.getElementById("comment-" + postId);
+      const commentText = input.value.trim();
+      if (!commentText) return;
+
+      await db.collection("posts").doc(postId)
+        .collection("comments").add({
+          userId: user.uid,
+          userName: user.displayName || user.email,
+          text: commentText,
+          createdAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+
+      input.value = "";
+    }
+
+    // 🔹 Load Comments
+    function loadComments(postId, container) {
+      db.collection("posts").doc(postId)
+        .collection("comments").orderBy("createdAt", "asc")
+        .onSnapshot(snapshot => {
+          container.innerHTML = "";
+          snapshot.forEach(doc => {
+            const comment = doc.data();
+            container.innerHTML += `
+              <div class="comment">
+                <strong>${comment.userName}:</strong> ${comment.text}
+              </div>
+            `;
+          });
+        });
+    }
+
+    // 🔹 Feed Loader
+    function loadFeed() {
+      const feed = document.getElementById("feed");
+      db.collection("posts").orderBy("createdAt", "desc")
+        .onSnapshot(snapshot => {
+          feed.innerHTML = "";
+          snapshot.forEach(doc => {
+            const post = doc.data();
+            const postId = doc.id;
+            const user = auth.currentUser;
+
+            const postDiv = document.createElement("div");
+            postDiv.className = "post";
+            postDiv.innerHTML = `
+              <strong>${post.userName}</strong>
+              <p>${post.text || ""}</p>
+              ${post.mediaUrl ? `<img src="${post.mediaUrl}">` : ""}
+              <div class="actions">
+                <button class="btn" onclick="toggleLike('${postId}', ${JSON.stringify(post.likes || [])})">
+                  👍 Like (${post.likes ? post.likes.length : 0})
+                </button>
+              </div>
+              <div class="comments" id="comments-${postId}"></div>
+              <div class="comment-input">
+                <input type="text" id="comment-${postId}" placeholder="Write a comment...">
+                <button onclick="addComment('${postId}')">Send</button>
+              </div>
+            `;
+            feed.appendChild(postDiv);
+
+            // Load comments live
+            loadComments(postId, document.getElementById("comments-" + postId));
+          });
+        });
+    }
+
+    // 🔹 Auth State Listener
+    auth.onAuthStateChanged(user => {
+      if (user) {
+        document.getElementById("authSection").style.display = "none";
+        document.getElementById("mainSection").style.display = "block";
+        document.getElementById("userName").innerText = user.displayName || user.email;
+        loadFeed();
+      } else {
+        document.getElementById("authSection").style.display = "block";
+        document.getElementById("mainSection").style.display = "none";
+      }
+    });
+  </script>
+</body>
+</html>
